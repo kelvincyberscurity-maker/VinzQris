@@ -1,27 +1,65 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 export const config = {
-  matcher: '/dash/:path*', 
+  matcher: ['/dash/:path*'],
 };
 
-export default async function middleware(permintaan: NextRequest) {
-  return tanganiAutentikasi(permintaan);
+function readCredential(value: string | undefined, fallback = ''): string {
+  if (typeof value !== 'string' || value.length === 0) return fallback;
+
+  const trimmed = value.trim();
+  const quote = trimmed[0];
+
+  // Mendukung nilai yang tersalin bersama tanda kutip dan komentar.
+  if (quote === '"' || quote === "'") {
+    const closingQuote = trimmed.indexOf(quote, 1);
+    if (closingQuote > 0) return trimmed.slice(1, closingQuote);
+  }
+
+  return trimmed;
 }
 
-function tanganiAutentikasi(permintaan: NextRequest) {
-  const autentikasiBasic = permintaan.headers.get('authorization');
-  const PENGGUNA_ADMIN = process.env.ADMIN_USER || 'vinz';
-  const KATA_SANDI_ADMIN = process.env.ADMIN_PASS || 'cyber';
+function decodeBasicCredentials(
+  header: string
+): { username: string; password: string } | null {
+  const match = header.match(/^Basic\s+([^\s]+)$/i);
+  if (!match) return null;
 
-  if (autentikasiBasic) {
-    const nilaiAutentikasi = autentikasiBasic.split(' ')[1];
-    const [pengguna, kataSandi] = atob(nilaiAutentikasi).split(':');
-    
-    if (pengguna === PENGGUNA_ADMIN && kataSandi === KATA_SANDI_ADMIN) {
-      return NextResponse.next(); 
+  try {
+    const binary = atob(match[1]);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const decoded = new TextDecoder().decode(bytes);
+    const separator = decoded.indexOf(':');
+    if (separator < 0) return null;
+
+    return {
+      username: decoded.slice(0, separator),
+      password: decoded.slice(separator + 1),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export default function middleware(request: NextRequest) {
+  const expectedUser = readCredential(process.env.ADMIN_USER, 'vinz');
+  const expectedPassword = readCredential(process.env.ADMIN_PASS, 'cyber');
+  const authorization = request.headers.get('authorization');
+
+  if (authorization) {
+    const credentials = decodeBasicCredentials(authorization);
+
+    if (
+      credentials &&
+      credentials.username === expectedUser &&
+      credentials.password === expectedPassword
+    ) {
+      return NextResponse.next();
     }
   }
-  const url = permintaan.nextUrl;
+
+  const url = request.nextUrl.clone();
   url.pathname = '/api/auth';
+  url.search = '';
   return NextResponse.rewrite(url);
 }
