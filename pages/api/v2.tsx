@@ -92,8 +92,25 @@ export default async function penangan(permintaan: NextApiRequest, jawaban: Next
   jawaban.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (permintaan.method === 'OPTIONS') return jawaban.status(200).end();
-  if (!GITHUB_TOKEN || !REPO_OWNER || !REPO_NAME || !JSON_FILE_PATH || !BRANCH || !DATA_STATIS_QRIS) {
-    return jawaban.status(500).json({ message: 'Konfigurasi server tidak lengkap.' });
+  const variabelWajib: Record<string, string | undefined> = {
+    GITHUB_TOKEN,
+    REPO_OWNER,
+    REPO_NAME,
+    BRANCH,
+    JSON_FILE_PATH,
+    DATA_STATIS_QRIS,
+  };
+
+  const variabelKosong = Object.entries(variabelWajib)
+    .filter(([, nilai]) => !nilai || !nilai.trim())
+    .map(([nama]) => nama);
+
+  if (variabelKosong.length > 0) {
+    console.error('Environment Variable belum diatur:', variabelKosong.join(', '));
+    return jawaban.status(500).json({
+      message: `Konfigurasi server belum lengkap. Variabel yang kosong: ${variabelKosong.join(', ')}`,
+      missing: variabelKosong,
+    });
   }
 
   if (permintaan.method === 'GET') {
